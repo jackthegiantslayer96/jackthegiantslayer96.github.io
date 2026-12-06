@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Lora, IBM_Plex_Mono, Figtree } from "next/font/google";
 import "./globals.css";
+import InlineScript from "@/components/InlineScript";
 import { getSettings, type FontKey } from "@/lib/content";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -54,7 +55,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${lora.variable} ${plexMono.variable} ${figtree.variable} h-full antialiased`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <InlineScript html={themeScript} />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         {children}

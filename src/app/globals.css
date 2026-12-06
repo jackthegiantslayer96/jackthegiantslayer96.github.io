@@ -154,10 +154,18 @@ body {
   border-top: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
-.prose-grammarhero table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.95rem;
+@media print {
+  .timetable-print {
+    overflow: visible !important;
+    border: none !important;
+    background: none !important;
+    padding: 0 !important;
+  }
+
+  .timetable-print * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 .prose-grammarhero th,
@@ -165,4 +173,11 @@ body {
   border-bottom: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
   padding: 0.5rem 0.75rem;
   text-align: left;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
 }

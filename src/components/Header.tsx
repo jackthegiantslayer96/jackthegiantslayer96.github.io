@@ -4,6 +4,7 @@ import ThemeToggle from "./ThemeToggle";
 const NAV = [
   { href: "/projects", label: "Projects" },
   { href: "/apps", label: "Apps" },
+  { href: "/timetable", label: "Timetable" },
   { href: "/blog", label: "Blog" },
   { href: "/about", label: "About" },
 ];
