@@ -9,7 +9,16 @@ import type {
   ReactNode,
 } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
+import AccountPanel from "./AccountPanel";
 import SessionEditor from "./SessionEditor";
+import SharePanel from "./SharePanel";
+import { useAuth } from "@/lib/supabase/useAuth";
+import {
+  disableShare,
+  enableShare,
+  loadMyTimetable,
+  saveMyTimetable,
+} from "@/lib/supabase/timetables";
 import {
   DAYS,
   DAY_LABELS,
@@ -105,6 +114,12 @@ export default function TimetableApp() {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
+  const auth = useAuth();
+  const [cloudLoadedFor, setCloudLoadedFor] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [shareToken, setShareToken] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+
   const gridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -134,11 +149,81 @@ export default function TimetableApp() {
     }
   }, [sessions, hydrated]);
 
+  // Pull the signed-in user's timetable once per account, preferring the cloud
+  // copy over whatever was in localStorage. A brand-new account has no row yet,
+  // so the local arrangement is kept and will be written on the next edit.
+  useEffect(() => {
+    const userId = auth.user?.id;
+    const client = auth.supabase;
+    if (!userId || !client || cloudLoadedFor === userId) return;
+
+    let active = true;
+    (async () => {
+      try {
+        const record = await loadMyTimetable(client, userId);
+        if (!active) return;
+        if (record && record.sessions.length > 0) {
+          setSessions(record.sessions.map(normalizeSession));
+          setPast([]);
+          setFuture([]);
+        }
+        setShareToken(record?.shareToken ?? null);
+        setCloudLoadedFor(userId);
+      } catch {
+        if (active) setSyncState("error");
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [auth.user?.id, auth.supabase, cloudLoadedFor]);
+
+  // Debounced cloud save. Waits out a burst of drags before writing, and does
+  // nothing until the account's cloud copy has been loaded (so a load never
+  // overwrites the server with the local seed). The "saving" state is derived
+  // from a pending flag set here and cleared once the write resolves.
+  useEffect(() => {
+    const userId = auth.user?.id;
+    const client = auth.supabase;
+    if (!userId || !client || cloudLoadedFor !== userId) return;
+
+    const timer = setTimeout(() => {
+      saveMyTimetable(client, userId, sessions)
+        .then(() => setSyncState("saved"))
+        .catch(() => setSyncState("error"));
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [sessions, auth.user?.id, auth.supabase, cloudLoadedFor]);
+
+  const toggleShare = async () => {
+    const userId = auth.user?.id;
+    const client = auth.supabase;
+    if (!userId || !client) return;
+
+    setShareBusy(true);
+    try {
+      if (shareToken) {
+        await disableShare(client, userId);
+        setShareToken(null);
+      } else {
+        const token = await enableShare(client, userId, null);
+        setShareToken(token);
+      }
+    } catch {
+      setSyncState("error");
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
   const commit = (next: Session[]) => {
     if (JSON.stringify(next) === JSON.stringify(sessions)) return;
     setPast((stack) => [...stack.slice(-59), sessions]);
     setFuture([]);
     setSessions(next);
+    setSyncState("saving");
   };
 
   const undo = () => {
@@ -147,6 +232,7 @@ export default function TimetableApp() {
     setFuture((stack) => [sessions, ...stack]);
     setPast((stack) => stack.slice(0, -1));
     setSessions(previous);
+    setSyncState("saving");
   };
 
   const redo = () => {
@@ -155,6 +241,7 @@ export default function TimetableApp() {
     setPast((stack) => [...stack, sessions]);
     setFuture((stack) => stack.slice(1));
     setSessions(next);
+    setSyncState("saving");
   };
 
   useEffect(() => {
@@ -480,7 +567,19 @@ export default function TimetableApp() {
             />
             {conflicts.size > 0 ? `${conflictPairs.length} clash${conflictPairs.length === 1 ? "" : "es"}` : "No clashes"}
           </span>
-          <span className="text-muted/70">{hydrated ? "Autosaved locally" : "Loading…"}</span>
+          <span className="text-muted/70">
+            {!hydrated
+              ? "Loading…"
+              : !auth.configured
+                ? "Saved on this device"
+                : !auth.user
+                  ? "Saved on this device"
+                  : syncState === "saving"
+                    ? "Saving…"
+                    : syncState === "error"
+                      ? "Sync failed"
+                      : "Saved to your account"}
+          </span>
         </div>
       </div>
 
@@ -761,6 +860,19 @@ export default function TimetableApp() {
               {DAY_LABELS[0]}–{DAY_LABELS[DAY_LABELS.length - 1]},{" "}
               {slotLabel(0)}–{slotLabel(SLOT_COUNT)}
             </p>
+          </div>
+
+          <div className="mt-3">
+            <AccountPanel auth={auth} />
+            {auth.user && (
+              <SharePanel
+                shareToken={shareToken}
+                busy={shareBusy}
+                canShare={Boolean(auth.user)}
+                onEnable={() => void toggleShare()}
+                onDisable={() => void toggleShare()}
+              />
+            )}
           </div>
         </aside>
       </div>
